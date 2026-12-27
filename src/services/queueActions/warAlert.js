@@ -96,12 +96,9 @@ function buildWarAlertEmbed(command) {
     links.push(markdownLink('War timeline', warUrl));
   }
 
-  const counterUrl = safeUrl(payload.counter?.url);
+  const counterUrl = payload.counter?.kind === 'milcom_incident' ? safeUrl(payload.counter.url) : null;
   if (counterUrl) {
-    const counterLabel = payload.counter.kind === 'milcom_incident'
-      ? 'Review fast counter'
-      : payload.counter.id ? `Counter #${payload.counter.id}` : 'Counter';
-    links.push(markdownLink(counterLabel, counterUrl));
+    links.push(markdownLink('Review fast counter', counterUrl));
   }
 
   if (links.length > 0) {

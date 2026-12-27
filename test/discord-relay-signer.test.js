@@ -54,17 +54,17 @@ test('DiscordRelaySigner signs the actual gateway actor and command path as rela
 });
 
 test('DiscordRelaySigner signs action-bound service callbacks as relay-v2', () => {
-  const payload = readPayload(signer.serviceHeaders('war-counters.attach-channel', {
+  const payload = readPayload(signer.serviceHeaders('milcom.objectives.attach-room', {
     method: 'POST',
-    path: '/api/v1/discord/war-counters/attach-channel',
-    body: { war_counter_id: 7 },
+    path: '/api/v1/discord/milcom/objectives/attach-room',
+    body: { objective_id: 7 },
   }));
 
   assert.equal(payload.contract, 'relay-proof');
   assert.equal(payload.contract_version, 2);
   assert.deepEqual(payload.proof, {
     type: 'service',
-    action: 'war-counters.attach-channel',
+    action: 'milcom.objectives.attach-room',
     nonce: '11111111-2222-4333-8444-555555555555',
   });
 });

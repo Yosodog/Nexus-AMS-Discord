@@ -458,19 +458,8 @@ export class ApiService {
     });
   }
 
-  getMyWarAssignments(actor) {
-    return this.#requestDiscord('me/war-assignments', { actor, retryMode: RetryMode.SAFE });
-  }
-
   getMyActiveWars(actor) {
     return this.#requestDiscord('me/wars', { actor, retryMode: RetryMode.SAFE });
-  }
-
-  respondToWarAssignment(actor, type, id, payload) {
-    if (!['plan', 'counter'].includes(type)) throw new TypeError('War assignment type must be plan or counter.');
-    return this.#requestDiscord(`me/war-assignments/${encodeURIComponent(type)}/${encodeURIComponent(id)}/response`, {
-      method: 'post', actor, data: payload,
-    });
   }
 
   getWarCounterRecommendation(actor, nationId) {
@@ -976,17 +965,6 @@ export class ApiService {
     });
   }
 
-  /** Fetch the persisted war-counter room binding for queue reconciliation. */
-  async getWarCounter(id) {
-    const endpointUrl = new URL(
-      `/api/v1/discord/war-counters/${encodeURIComponent(id)}`,
-      this.baseUrl,
-    ).toString();
-    const options = { method: 'get', url: endpointUrl };
-    options.headers = this.#serviceRelayHeaders('war-counters.show', options);
-    return this.request(options, RetryMode.SAFE);
-  }
-
   /** Fetch the persisted Milcom objective room binding for queue reconciliation. */
   async getMilcomObjective(id) {
     const endpointUrl = new URL(
@@ -996,27 +974,6 @@ export class ApiService {
     const options = { method: 'get', url: endpointUrl };
     options.headers = this.#serviceRelayHeaders('milcom.objectives.show', options);
     return this.request(options, RetryMode.SAFE);
-  }
-
-  /**
-   * Attach a Discord channel/thread to a war counter.
-   * @param {{ war_counter_id: number|string, discord_channel_id: string }} payload association payload
-   * @returns {Promise<any>} Nexus response
-   */
-  async attachWarCounterChannel(payload) {
-    const endpointUrl = new URL('/api/v1/discord/war-counters/attach-channel', this.baseUrl).toString();
-    const options = {
-      method: 'post',
-      url: endpointUrl,
-      data: payload,
-      headers: {
-        Authorization: `Bearer ${this.apiKey}`,
-        ...this.#serviceRelayHeaders('war-counters.attach-channel', {
-          method: 'post', url: endpointUrl, data: payload,
-        }),
-      },
-    };
-    return this.request(options, RetryMode.IDEMPOTENT);
   }
 
   /**
@@ -1042,27 +999,6 @@ export class ApiService {
       },
     };
     return this.request(options, RetryMode.IDEMPOTENT);
-  }
-
-  /**
-   * Archive a war counter in Nexus.
-   * @param {{ war_counter_id: number|string, moderator_discord_id: string }} payload archive request payload
-   * @returns {Promise<{ counter?: any, archived?: boolean, already_archived?: boolean }>} Nexus response
-   */
-  async archiveWarCounter(payload, actor) {
-    const endpointUrl = new URL('/api/v1/discord/war-counters/archive', this.baseUrl).toString();
-
-    return this.request({
-      method: 'post',
-      url: endpointUrl,
-      data: payload,
-      headers: {
-        Authorization: `Bearer ${this.apiKey}`,
-        ...this.#discordActorHeaders(actor, true, {
-          method: 'post', url: endpointUrl, data: payload, action: 'war-counters.archive',
-        }),
-      },
-    }, RetryMode.IDEMPOTENT);
   }
 
   /** Preview fresh main-bank balances before an authorized offshore sweep. */

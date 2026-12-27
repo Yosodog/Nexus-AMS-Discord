@@ -73,6 +73,151 @@ test('/war keeps Milcom responses inside the assignments view instead of legacy 
   assert.deepEqual(subcommands, ['active', 'assignments', 'readiness', 'room', 'counter', 'simulate']);
 });
 
+const counterItem = (overrides = {}) => ({
+  id: 42,
+  status: 'approved',
+  type: 'ordinary',
+  target: { id: 99, nation_name: 'Target Nation', leader_name: 'Target Leader' },
+  team_size: 3,
+  assigned_nation_ids: [1, 2],
+  deep_link_path: '/admin/milcom/counters?objective=42',
+  ...overrides,
+});
+
+const recommendedNation = (id, overrides = {}) => ({
+  id,
+  nation_name: `Friendly ${id}`,
+  leader_name: `Leader ${id}`,
+  alliance_id: 7,
+  nation_url: `https://politicsandwar.com/nation/id=${id}`,
+  ...overrides,
+});
+
+const runCounter = async (item) => {
+  const calls = [];
+  const replies = [];
+  await execute({
+    id: '323456789012345678',
+    commandName: 'war',
+    guildId: GUILD_ID,
+    user: { id: USER_ID },
+    options: { getSubcommand: () => 'counter', getInteger: () => 99 },
+    deferReply: async () => {},
+    editReply: async (payload) => { replies.push(payload); return payload; },
+  }, {
+    sessions: sessions(),
+    apiService: {
+      baseUrl: 'https://nexus.example',
+      getWarCounterRecommendation: async (...args) => {
+        calls.push(args);
+        return { items: [item] };
+      },
+    },
+  });
+  assert.equal(calls[0][1], 99);
+  return embedJson(replies[0]).fields[0];
+};
+
+test('/war counter renders an active counter from a Core release without recommended nations', async () => {
+  const { name, value } = await runCounter(counterItem());
+
+  assert.equal(name, 'Counter #42');
+  assert.match(value, /Target Nation/);
+  assert.match(value, /\*\*Team:\*\* 3/);
+  assert.match(value, /\[Open counter\]\(https:\/\/nexus\.example\/admin\/milcom\/counters\?objective=42\)/);
+  assert.doesNotMatch(value, /Assigned members|Best matches|No members|No available/);
+});
+
+test('/war counter lists the assigned team of an active counter with links', async () => {
+  const { name, value } = await runCounter(counterItem({
+    recommended_nations: [recommendedNation(1), recommendedNation(2)],
+    deep_link_path: null,
+  }));
+
+  assert.equal(name, 'Counter #42');
+  assert.match(value, /\*\*Assigned members\*\*\n1\. \[Friendly 1\]\(https:\/\/politicsandwar\.com\/nation\/id=1\) — Leader 1\n2\. \[Friendly 2\]/);
+  assert.doesNotMatch(value, /Match|Proposed|Open counter/);
+
+  const unstaffed = await runCounter(counterItem({ assigned_nation_ids: [], recommended_nations: [] }));
+  assert.match(unstaffed.value, /No members are assigned yet\./);
+});
+
+test('/war counter marks proposed members apart from assigned ones', async () => {
+  const mixed = await runCounter(counterItem({
+    assigned_nation_ids: [1],
+    recommended_nations: [recommendedNation(1), recommendedNation(2)],
+  }));
+  assert.match(mixed.value, /\*\*Assigned and proposed members\*\*/);
+  assert.match(mixed.value, /1\. \[Friendly 1\]\S+ — Leader 1\n/);
+  assert.match(mixed.value, /2\. \[Friendly 2\]\S+ — Leader 2 · Proposed\n/);
+
+  const proposed = await runCounter(counterItem({
+    assigned_nation_ids: [],
+    recommended_nations: [recommendedNation(1), recommendedNation(2)],
+  }));
+  assert.match(proposed.value, /\*\*Proposed members\*\*/);
+  assert.equal(proposed.value.match(/ · Proposed\n/g).length, 2);
+  assert.doesNotMatch(proposed.value, /Assigned|No members are assigned/);
+});
+
+test('/war counter lists suggestions with match scores when there is no active counter', async () => {
+  const { name, value } = await runCounter(counterItem({
+    id: null,
+    status: 'suggested',
+    type: null,
+    team_size: 2,
+    assigned_nation_ids: [],
+    recommended_nations: [recommendedNation(1, { match_score: 92 }), recommendedNation(2, { match_score: 0 })],
+    deep_link_path: '/defense/counters?nation=99',
+  }));
+
+  assert.equal(name, 'Suggested counters');
+  assert.match(value, /\*\*Target:\*\* \[Target Nation\]/);
+  assert.match(value, /1\. \[Friendly 1\]\(https:\/\/politicsandwar\.com\/nation\/id=1\) — Leader 1 · Match 92\/100/);
+  assert.match(value, /2\. \[Friendly 2\].*Match 0\/100/);
+  assert.match(value, /\[Open counter finder\]\(https:\/\/nexus\.example\/defense\/counters\?nation=99\)/);
+  assert.doesNotMatch(value, /\*\*Team:|Declaration|Proposed/);
+});
+
+test('/war counter says when no members are available', async () => {
+  const { name, value } = await runCounter(counterItem({
+    id: null,
+    status: 'no_available_members',
+    type: null,
+    team_size: 0,
+    assigned_nation_ids: [],
+    recommended_nations: [],
+    deep_link_path: '/defense/counters?nation=99',
+  }));
+
+  assert.equal(name, 'Suggested counters');
+  assert.match(value, /No available members can counter this nation right now\./);
+  assert.match(value, /Open counter finder/);
+  assert.doesNotMatch(value, /Best matches/);
+});
+
+test('/war counter shortens a long team without cutting links or the counter link', async () => {
+  const suggestions = await runCounter(counterItem({
+    id: null,
+    status: 'suggested',
+    recommended_nations: Array.from({ length: 5 }, (_, index) => recommendedNation(index + 1, {
+      nation_name: 'N'.repeat(40), leader_name: 'L'.repeat(40), match_score: 100,
+    })),
+  }));
+  assert.equal(suggestions.value.match(/Match 100\/100/g).length, 5);
+
+  const { value } = await runCounter(counterItem({
+    recommended_nations: Array.from({ length: 20 }, (_, index) => recommendedNation(index + 1, {
+      nation_name: `(${'*'.repeat(99)})`,
+      leader_name: 'L'.repeat(100),
+    })),
+  }));
+
+  assert.ok(value.length <= 1_024);
+  assert.match(value, /1\. \[/);
+  assert.match(value, /…and \d+ more\n\[Open counter\]\(https:\/\/nexus\.example\/admin\/milcom\/counters\?objective=42\)$/);
+});
+
 test('/war autocomplete filters active wars locally without provider query parameters', async () => {
   const calls = [];
   const wars = [

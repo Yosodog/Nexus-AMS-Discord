@@ -8,6 +8,18 @@ const THREAD_ID = '323456789012345678';
 const ROLE_ID = '423456789012345678';
 const TAG_ID = '433456789012345678';
 
+const milcomObjective = (id) => ({
+  dispatch_id: id + 1_000,
+  source: {
+    type: 'milcom_objective',
+    id,
+    operation_id: 45,
+    operation_type: 'counter',
+    name: 'Coalition Dawn',
+    url: `https://nexus.example/admin/milcom/counters?objective=${id}`,
+  },
+});
+
 function createLogger() {
   const entries = { info: [], warn: [], error: [], debug: [] };
 
@@ -24,7 +36,6 @@ function createWarRoomContext({
   onThreadSend,
   onThreadCreate,
   onCheckpoint,
-  onAttach,
   onMilcomAttach,
 } = {}) {
   const logger = createLogger();
@@ -74,7 +85,6 @@ function createWarRoomContext({
     logger,
     guildId: GUILD_ID,
     apiService: {
-      attachWarCounterChannel: async (payload) => onAttach?.(payload),
       attachMilcomObjectiveRoom: async (payload) => onMilcomAttach?.(payload),
       checkpointDiscordQueue: async (...args) => onCheckpoint?.(...args),
     },
@@ -271,7 +281,7 @@ test('WAR_ROOM_CREATE checkpoints before attaching and sending follow-up steps',
       return thread;
     },
     onCheckpoint: () => events.push('checkpoint'),
-    onAttach: () => events.push('attach'),
+    onMilcomAttach: () => events.push('attach'),
     onThreadSend: () => events.push('send'),
   });
 
@@ -281,7 +291,7 @@ test('WAR_ROOM_CREATE checkpoints before attaching and sending follow-up steps',
     lease_token: 'lease-token',
     payload: {
       forum_channel_id: FORUM_ID,
-      source: { type: 'war_counter', id: 77 },
+      ...milcomObjective(77),
       target: { nation_name: 'Target Nation' },
     },
   });
@@ -289,6 +299,23 @@ test('WAR_ROOM_CREATE checkpoints before attaching and sending follow-up steps',
   assert.equal(result.success, true);
   assert.deepEqual(events.slice(0, 3), ['create', 'checkpoint', 'attach']);
   assert.equal(events.includes('send'), true);
+});
+
+test('WAR_ROOM_CREATE refuses pre-Milcom v2 sources without creating a thread', async () => {
+  for (const type of ['war_counter', 'war_plan']) {
+    const { dispatcher, sentMessages } = createWarRoomContext({
+      onThreadCreate: () => assert.fail('legacy sources must not open a thread'),
+    });
+    const result = await dispatcher.dispatch({
+      id: '723456789012345683',
+      action: 'WAR_ROOM_CREATE',
+      lease_token: 'lease-token',
+      payload: { forum_channel_id: FORUM_ID, source: { type, id: 77 } },
+    });
+
+    assert.deepEqual(result, { success: false, reason: 'unsupported_source' });
+    assert.equal(sentMessages.length, 0);
+  }
 });
 
 test('WAR_ROOM_CREATE resumes the checkpointed thread and rejects a wrong forum parent', async () => {
@@ -301,7 +328,7 @@ test('WAR_ROOM_CREATE resumes the checkpointed thread and rejects a wrong forum 
     result: { discord_channel_id: THREAD_ID },
     payload: {
       forum_channel_id: FORUM_ID,
-      source: { type: 'war_counter', id: 77 },
+      ...milcomObjective(77),
       target: { nation_name: 'Target Nation' },
     },
   };
@@ -324,7 +351,7 @@ test('WAR_ROOM_CREATE refuses a malformed persisted checkpoint instead of creati
     result: { discord_channel_id: 323456789012345678 },
     payload: {
       forum_channel_id: FORUM_ID,
-      source: { type: 'war_counter', id: 77 },
+      ...milcomObjective(77),
       target: { nation_name: 'Target Nation' },
     },
   });
@@ -344,7 +371,7 @@ test('WAR_ROOM_CREATE reports reconciliation when its durable checkpoint fails',
     lease_token: 'lease-token',
     payload: {
       forum_channel_id: FORUM_ID,
-      source: { type: 'war_counter', id: 77 },
+      ...milcomObjective(77),
       target: { nation_name: 'Target Nation' },
     },
   });
@@ -356,10 +383,10 @@ test('WAR_ROOM_CREATE reports reconciliation when its durable checkpoint fails',
   );
 });
 
-test('WAR_ROOM_CREATE fails after checkpoint when Nexus counter attachment fails', async () => {
+test('WAR_ROOM_CREATE fails after checkpoint when Nexus room attachment fails', async () => {
   let sends = 0;
   const { dispatcher } = createWarRoomContext({
-    onAttach: () => { throw new Error('attach rejected'); },
+    onMilcomAttach: () => { throw new Error('attach rejected'); },
     onThreadSend: () => { sends += 1; },
   });
 
@@ -369,12 +396,12 @@ test('WAR_ROOM_CREATE fails after checkpoint when Nexus counter attachment fails
     lease_token: 'lease-token',
     payload: {
       forum_channel_id: FORUM_ID,
-      source: { type: 'war_counter', id: 77 },
+      ...milcomObjective(77),
       target: { nation_name: 'Target Nation' },
     },
   });
 
-  assert.deepEqual(result, { success: false, reason: 'counter_attach_failed' });
+  assert.deepEqual(result, { success: false, reason: 'objective_attach_failed' });
   assert.equal(sends, 0);
 });
 
@@ -397,7 +424,7 @@ test('WAR_ROOM_CREATE fails for retry when the required defense role ping fails'
     created_at: '2026-02-27T00:00:00Z',
     payload: {
       forum_channel_id: FORUM_ID,
-      source: { type: 'war_counter', id: 77 },
+      ...milcomObjective(77),
       target: { leader_name: 'Target Leader', nation_name: 'Target Nation' },
       defense_role_id: ROLE_ID,
     },
@@ -424,7 +451,7 @@ test('WAR_ROOM_CREATE without defense_role_id does not attempt role ping', async
     created_at: '2026-02-27T00:00:00Z',
     payload: {
       forum_channel_id: FORUM_ID,
-      source: { type: 'war_counter', id: 88 },
+      ...milcomObjective(88),
       target: {
         id: 99,
         leader_name: 'Target Leader',
@@ -457,7 +484,7 @@ test('WAR_ROOM_CREATE without defense_role_id does not attempt role ping', async
         role: 'counter',
         links: { nation: 'https://politicsandwar.com/nation/id=102' },
       }],
-      attack_type: { key: 'raid', label: 'Raid' },
+      war_type: { key: 'raid', label: 'Raid' },
       reason: 'Defensive counter',
       links: { target_nation: 'https://politicsandwar.com/nation/id=99' },
     },
@@ -466,13 +493,13 @@ test('WAR_ROOM_CREATE without defense_role_id does not attempt role ping', async
   assert.equal(result.success, true);
   assert.equal(sentMessages.some((message) => message?.content?.includes('<@&')), false);
   assert.equal(sentMessages.every((message) => message.enforceNonce === true && message.nonce.length <= 25), true);
-  assert.match(starterPayload.message.content, /## War Room Opened/);
+  assert.match(starterPayload.message.content, /## Milcom Objective Ready/);
   const starterEmbed = starterPayload.message.embeds[0].toJSON();
   assert.match(starterEmbed.title, /Target Brief — Target Nation/);
   assert.deepEqual(starterEmbed.fields.map((field) => field.name), [
-    'Objective', 'Target status', 'Military',
+    'Objective', 'Operation', 'Target status', 'Military', 'Links',
   ]);
-  assert.match(starterEmbed.fields[0].value, /Attack type:\*\* Raid/);
+  assert.match(starterEmbed.fields[0].value, /War type:\*\* Raid/);
   const mentionMessage = sentMessages.find((message) => /Participant Notifications/.test(message.content));
   const assignmentMessage = sentMessages.find((message) => /## Assignments/.test(message.content));
   assert.ok(mentionMessage);
@@ -481,7 +508,7 @@ test('WAR_ROOM_CREATE without defense_role_id does not attempt role ping', async
   assert.deepEqual(mentionMessage.allowedMentions.users.sort(), [
     '523456789012345678', '623456789012345678',
   ]);
-  assert.match(assignmentMessage.content, /### Counters/);
+  assert.match(assignmentMessage.content, /### Counter team/);
   assert.match(assignmentMessage.content, /\[Friendly Nation\]\(https:\/\/politicsandwar\.com\/nation\/id=102\)/);
   assert.match(assignmentMessage.content, /### Instructions/);
   assert.ok(sentMessages.every((message) => (message.content?.length ?? 0) <= 2_000));
@@ -507,7 +534,7 @@ test('WAR_ROOM_CREATE caps displayed roster detail without dropping participant 
     lease_token: 'lease-token',
     payload: {
       forum_channel_id: FORUM_ID,
-      source: { type: 'war_plan', id: 90, url: 'https://nexus.example/war-plans/90' },
+      ...milcomObjective(90),
       target: { leader_name: 'Target Leader', nation_name: 'Target Nation' },
       assigned_members: assignedMembers,
       reason: 'Defensive counter',
@@ -525,7 +552,7 @@ test('WAR_ROOM_CREATE caps displayed roster detail without dropping participant 
     .join('\n');
   assert.match(notificationContent, new RegExp(`<@${assignedMembers.at(-1).discord_id}>`));
   assert.match(assignmentContent, /2 additional assignment entries were omitted/);
-  assert.match(assignmentContent, /Open the source plan for the complete roster/);
+  assert.match(assignmentContent, /Open the Milcom objective for the complete roster/);
   assert.ok(sentMessages.every((message) => (message.content?.length ?? 0) <= 2_000));
 });
 

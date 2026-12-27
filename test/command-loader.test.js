@@ -36,6 +36,14 @@ test('loadCommands returns a complete validated command collection', async () =>
   });
 });
 
+test('the shipped command set registers /war and no longer includes /archivecounter', async () => {
+  const { commandData } = await loadCommands(createLogger());
+  const names = commandData.map(({ name }) => name);
+
+  assert.ok(names.includes('war'));
+  assert.equal(names.includes('archivecounter'), false);
+});
+
 test('loadCommands fails atomically on duplicate, malformed, and import errors', async () => {
   await withCommandDirectory(['duplicate-a.js', 'duplicate-b.js', 'malformed.js', 'throws.js'], async (directory) => {
     const importer = async (url) => {

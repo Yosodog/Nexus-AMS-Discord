@@ -38,7 +38,7 @@ test('QueueDispatcher rejects invalid and unsupported queue actions', async () =
   });
 });
 
-test('QueueDispatcher archives a persisted war-counter thread', async () => {
+test('QueueDispatcher archives a pre-Milcom v2 war room by channel ID without a Nexus lookup', async () => {
   const logger = createLogger();
   const operations = [];
   const thread = {
@@ -67,15 +67,16 @@ test('QueueDispatcher archives a persisted war-counter thread', async () => {
     client,
     logger,
     guildId: GUILD_ID,
-    apiService: { getWarCounter: async () => ({ counter: { discord_channel_id: THREAD_ID } }) },
+    apiService: { getMilcomObjective: async () => assert.fail('legacy rooms must not be looked up as objectives') },
   });
 
   const result = await dispatcher.dispatch({
     id: 'queue-1',
     action: 'WAR_ROOM_ARCHIVE',
     payload: {
+      discord_channel_id: THREAD_ID,
       source: { type: 'war_counter', id: 77 },
-      archive: { title_prefix: '[Done] ' },
+      archive: { lock: true, title_prefix: '[Done] ' },
     },
   });
 
@@ -108,7 +109,7 @@ test('QueueDispatcher ignores a stale archive payload channel in favor of the cu
     client,
     logger: createLogger(),
     guildId: GUILD_ID,
-    apiService: { getWarCounter: async () => ({ counter: { discord_channel_id: THREAD_ID } }) },
+    apiService: { getMilcomObjective: async () => ({ data: { objective: { discord_channel_id: THREAD_ID } } }) },
   });
 
   const result = await dispatcher.dispatch({
@@ -116,7 +117,7 @@ test('QueueDispatcher ignores a stale archive payload channel in favor of the cu
     action: 'WAR_ROOM_ARCHIVE',
     payload: {
       discord_channel_id: staleThreadId,
-      source: { type: 'war_counter', id: 77 },
+      source: { type: 'milcom_objective', id: 77 },
     },
   });
 

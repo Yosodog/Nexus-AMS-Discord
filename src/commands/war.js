@@ -373,7 +373,7 @@ export const execute = async (interaction, context) => {
         userId: interaction.user.id,
         sessions: context.sessions,
         variant: 'war-counter',
-        description: `Recommended counters for nation #${interaction.options.getInteger('nation', true)}.`,
+        description: `Counter guidance for nation #${interaction.options.getInteger('nation', true)}.`,
         baseUrl: context.apiService.baseUrl,
         appName: appNameFrom(context.apiService),
         pageSize: 3,

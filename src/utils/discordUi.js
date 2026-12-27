@@ -76,8 +76,7 @@ const VARIANTS = Object.freeze({
   spy: { color: 'intelligence', noun: 'assignment', pageSize: 3 },
   transaction: { color: 'finance', noun: 'transaction', pageSize: 4 },
   war: { color: 'military', noun: 'war', pageSize: 3 },
-  'war-assignment': { color: 'military', noun: 'assignment', pageSize: 3 },
-  'war-counter': { color: 'military', noun: 'counter', pageSize: 3 },
+  'war-counter': { color: 'military', noun: 'result', pageSize: 3 },
   generic: { color: 'info', noun: 'item', pageSize: 4 },
 });
 
@@ -400,30 +399,64 @@ const renderWar = (item, index) => {
   ]);
 };
 
-const renderWarAssignment = (item, index) => {
-  const target = item.target ?? {};
-  const response = item.response?.response ?? item.response;
-  return field(`${index + 1}. ${escapeMarkdown(nationName(target))}`, [
-    itemLink('Open target nation', nationUrl(target)),
-    compactParts([statusLabel(item.status), item.type ? `**Type:** ${titleCase(item.type)}` : null]),
-    isPresent(target.leader_name) ? `**Leader:** ${escapeMarkdown(target.leader_name)}` : null,
-    item.source?.name ? `**Operation:** ${escapeMarkdown(item.source.name)}` : null,
-    response ? `**Your response:** ${titleCase(response)}` : '**Your response:** Awaiting response',
-    item.response?.reason ? `**Reason:** ${escapeMarkdown(item.response.reason)}` : null,
-  ]);
+const MAX_FIELD_VALUE = 1_024;
+
+const recommendedNationLines = (nations, maxLength, isProposed) => {
+  const lines = [];
+  let length = 0;
+  for (const [index, nation] of nations.entries()) {
+    const line = compactParts([
+      `${index + 1}. ${linkedNation(nation)}${nation.leader_name ? ` — ${escapeMarkdown(truncate(nation.leader_name, 100))}` : ''}`,
+      isPresent(nation.match_score) ? `Match ${formatNumber(nation.match_score, { maximumFractionDigits: 0 })}/100` : null,
+      isProposed(nation) ? 'Proposed' : null,
+    ]);
+    // Stop between entries so a long team never cuts a link in half or pushes out the deep link.
+    if (length + line.length > maxLength) {
+      lines.push(`…and ${nations.length - index} more`);
+      break;
+    }
+    lines.push(line);
+    length += line.length + 1;
+  }
+  return lines;
 };
 
-const renderWarCounter = (item, index, context) => {
+/** Without an ID the item holds suggestions rather than an active counter. */
+const renderWarCounter = (item, _index, context) => {
   const target = item.target ?? {};
+  const active = isPresent(item.id);
   const deepLink = resolveDeepLink(context.baseUrl, item.deep_link_path ?? item.url);
-  return field(`Counter #${item.id ?? index + 1}`, [
-    `${linkedNation(target)}${target.leader_name ? ` — ${escapeMarkdown(target.leader_name)}` : ''}`,
+  // Older Core releases omit recommended_nations.
+  const nations = Array.isArray(item.recommended_nations)
+    ? item.recommended_nations.filter((nation) => nation && typeof nation === 'object')
+    : null;
+  // Managers also receive proposed members, who are listed but not yet assigned.
+  const assignedIds = active && Array.isArray(item.assigned_nation_ids)
+    ? new Set(item.assigned_nation_ids.map(String))
+    : null;
+  const isProposed = (nation) => assignedIds !== null && !assignedIds.has(String(nation.id));
+  const proposedCount = nations?.filter(isProposed).length ?? 0;
+  const listTitle = !active ? 'Best matches'
+    : proposedCount === 0 ? 'Assigned members'
+      : proposedCount === nations.length ? 'Proposed members' : 'Assigned and proposed members';
+  const emptyTeam = active ? 'No members are assigned yet.' : 'No available members can counter this nation right now.';
+  const heading = [
+    `${active ? '' : '**Target:** '}${linkedNation(target)}${target.leader_name ? ` — ${escapeMarkdown(target.leader_name)}` : ''}`,
     compactParts([
-      statusLabel(item.status),
+      active ? statusLabel(item.status) : null,
       item.type ? `**Declaration:** ${titleCase(item.type)}` : null,
-      isPresent(item.team_size) ? `**Team:** ${formatNumber(item.team_size, { maximumFractionDigits: 0 })}` : null,
+      active && isPresent(item.team_size) ? `**Team:** ${formatNumber(item.team_size, { maximumFractionDigits: 0 })}` : null,
     ]),
-    itemLink(inAppLabel('Open counter', context.appName), deepLink),
+    nations?.length ? `**${listTitle}**` : null,
+    nations?.length === 0 || item.status === 'no_available_members' ? emptyTeam : null,
+  ].filter(isPresent);
+  const link = itemLink(inAppLabel(active ? 'Open counter' : 'Open counter finder', context.appName), deepLink);
+  // Reserve room for the surrounding lines and the "and N more" line.
+  const nationBudget = MAX_FIELD_VALUE - [...heading, link ?? ''].join('\n').length - 20;
+  return field(active ? `Counter #${item.id}` : 'Suggested counters', [
+    ...heading,
+    ...(nations?.length ? recommendedNationLines(nations, nationBudget, isProposed) : []),
+    link,
   ]);
 };
 
@@ -519,7 +552,6 @@ const RENDERERS = Object.freeze({
   spy: renderSpy,
   transaction: renderTransaction,
   war: renderWar,
-  'war-assignment': renderWarAssignment,
   'war-counter': renderWarCounter,
   generic: renderGeneric,
 });
