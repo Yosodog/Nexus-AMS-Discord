@@ -18,8 +18,6 @@ export const V2_SERVICE_PROOF_ACTIONS = Object.freeze([
   'queue.checkpoint',
   'queue.acknowledge',
   'alerts.manifest',
-  'war-counters.show',
-  'war-counters.attach-channel',
   'milcom.objectives.show',
   'milcom.objectives.attach-room',
   'applications.message',

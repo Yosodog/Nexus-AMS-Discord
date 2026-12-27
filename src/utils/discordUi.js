@@ -76,7 +76,6 @@ const VARIANTS = Object.freeze({
   spy: { color: 'intelligence', noun: 'assignment', pageSize: 3 },
   transaction: { color: 'finance', noun: 'transaction', pageSize: 4 },
   war: { color: 'military', noun: 'war', pageSize: 3 },
-  'war-assignment': { color: 'military', noun: 'assignment', pageSize: 3 },
   'war-counter': { color: 'military', noun: 'counter', pageSize: 3 },
   generic: { color: 'info', noun: 'item', pageSize: 4 },
 });
@@ -400,19 +399,6 @@ const renderWar = (item, index) => {
   ]);
 };
 
-const renderWarAssignment = (item, index) => {
-  const target = item.target ?? {};
-  const response = item.response?.response ?? item.response;
-  return field(`${index + 1}. ${escapeMarkdown(nationName(target))}`, [
-    itemLink('Open target nation', nationUrl(target)),
-    compactParts([statusLabel(item.status), item.type ? `**Type:** ${titleCase(item.type)}` : null]),
-    isPresent(target.leader_name) ? `**Leader:** ${escapeMarkdown(target.leader_name)}` : null,
-    item.source?.name ? `**Operation:** ${escapeMarkdown(item.source.name)}` : null,
-    response ? `**Your response:** ${titleCase(response)}` : '**Your response:** Awaiting response',
-    item.response?.reason ? `**Reason:** ${escapeMarkdown(item.response.reason)}` : null,
-  ]);
-};
-
 const renderWarCounter = (item, index, context) => {
   const target = item.target ?? {};
   const deepLink = resolveDeepLink(context.baseUrl, item.deep_link_path ?? item.url);
@@ -519,7 +505,6 @@ const RENDERERS = Object.freeze({
   spy: renderSpy,
   transaction: renderTransaction,
   war: renderWar,
-  'war-assignment': renderWarAssignment,
   'war-counter': renderWarCounter,
   generic: renderGeneric,
 });

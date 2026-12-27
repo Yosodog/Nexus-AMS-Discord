@@ -73,6 +73,45 @@ test('/war keeps Milcom responses inside the assignments view instead of legacy 
   assert.deepEqual(subcommands, ['active', 'assignments', 'readiness', 'room', 'counter', 'simulate']);
 });
 
+test('/war counter requests guidance by nation and renders the returned items', async () => {
+  const calls = [];
+  const replies = [];
+  await execute({
+    id: '323456789012345678',
+    commandName: 'war',
+    guildId: GUILD_ID,
+    user: { id: USER_ID },
+    options: { getSubcommand: () => 'counter', getInteger: () => 99 },
+    deferReply: async () => {},
+    editReply: async (payload) => { replies.push(payload); return payload; },
+  }, {
+    sessions: sessions(),
+    apiService: {
+      baseUrl: 'https://nexus.example',
+      getWarCounterRecommendation: async (...args) => {
+        calls.push(args);
+        return {
+          items: [{
+            id: 42,
+            status: 'approved',
+            type: 'ordinary',
+            target: { id: 99, nation_name: 'Target Nation', leader_name: 'Target Leader' },
+            team_size: 3,
+            assigned_nation_ids: [1, 2, 3],
+            deep_link_path: '/admin/milcom/counters?objective=42',
+          }],
+        };
+      },
+    },
+  });
+
+  assert.equal(calls[0][1], 99);
+  const text = JSON.stringify(embedJson(replies[0]));
+  assert.match(text, /Counter #42/);
+  assert.match(text, /Target Nation/);
+  assert.match(text, /https:\/\/nexus\.example\/admin\/milcom\/counters\?objective=42/);
+});
+
 test('/war autocomplete filters active wars locally without provider query parameters', async () => {
   const calls = [];
   const wars = [

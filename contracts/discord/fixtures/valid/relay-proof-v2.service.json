@@ -14,14 +14,14 @@
   "idempotency_key": "55555555-6666-4777-8888-999999999999",
   "proof": {
     "type": "service",
-    "action": "war-counters.attach-channel",
+    "action": "milcom.objectives.attach-room",
     "nonce": "44444444-5555-4666-8777-888888888888"
   },
   "method": "POST",
-  "normalized_path_query": "/api/v1/discord/war-counters/attach-channel",
+  "normalized_path_query": "/api/v1/discord/milcom/objectives/attach-room",
   "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   "signature": {
     "algorithm": "ed25519",
-    "value": "284cc673cea532fb90806ce19f83a8b11142a29bd18c418f91fad60b036b7fc02b6449c1b396eda51c61730d0e2cc78848eddf2a0e131379961d61809a4e0b03"
+    "value": "55de2056357d88f8602ac139061c1476ec32879b8a1d6a59ed68d76bca32cff75d9819b43277d155604df5bd716de8d82933c0682a6615be88ea331cc745a70d"
   }
 }

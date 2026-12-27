@@ -249,20 +249,9 @@ const endpointCases = [
     query: { nation_id: '99', sort: 'value', limit: '10' }, relay: 'actor',
   },
   {
-    name: 'getMyWarAssignments',
-    invoke: (service) => service.getMyWarAssignments(ACTOR, { status: 'ignored' }),
-    method: 'get', pathname: '/api/v1/discord/me/war-assignments', relay: 'actor',
-  },
-  {
     name: 'getMyActiveWars',
     invoke: (service) => service.getMyActiveWars(ACTOR, { query: 'ignored', limit: 25 }),
     method: 'get', pathname: '/api/v1/discord/me/wars', relay: 'actor',
-  },
-  {
-    name: 'respondToWarAssignment',
-    invoke: (service) => service.respondToWarAssignment(ACTOR, 'plan', 'plan / 7', { response: 'acknowledged' }),
-    method: 'post', pathname: '/api/v1/discord/me/war-assignments/plan/plan%20%2F%207/response',
-    body: { response: 'acknowledged' }, relay: 'actor',
   },
   {
     name: 'getWarCounterRecommendation',
@@ -604,32 +593,15 @@ const endpointCases = [
     body: { intent_id: 'link-intent' }, relay: 'actor',
   },
   {
-    name: 'getWarCounter',
-    invoke: (service) => service.getWarCounter('counter / 77'),
-    method: 'get', pathname: '/api/v1/discord/war-counters/counter%20%2F%2077', relay: 'service',
-  },
-  {
     name: 'getMilcomObjective',
     invoke: (service) => service.getMilcomObjective('objective / 123'),
     method: 'get', pathname: '/api/v1/discord/milcom/objectives/objective%20%2F%20123', relay: 'service',
-  },
-  {
-    name: 'attachWarCounterChannel',
-    invoke: (service) => service.attachWarCounterChannel({ war_counter_id: 1, discord_channel_id: '123' }),
-    method: 'post', pathname: '/api/v1/discord/war-counters/attach-channel',
-    body: { war_counter_id: 1, discord_channel_id: '123' }, relay: 'service', explicitBearer: true,
   },
   {
     name: 'attachMilcomObjectiveRoom',
     invoke: (service) => service.attachMilcomObjectiveRoom({ objective_id: 1, dispatch_id: 2, discord_channel_id: '123' }),
     method: 'post', pathname: '/api/v1/discord/milcom/objectives/attach-room',
     body: { objective_id: 1, dispatch_id: 2, discord_channel_id: '123' }, relay: 'service', explicitBearer: true,
-  },
-  {
-    name: 'archiveWarCounter',
-    invoke: (service) => service.archiveWarCounter({ war_counter_id: 1 }, ACTOR),
-    method: 'post', pathname: '/api/v1/discord/war-counters/archive', body: { war_counter_id: 1 },
-    relay: 'actor', explicitBearer: true,
   },
   {
     name: 'previewPrimaryOffshoreSweep',

@@ -47,13 +47,14 @@ test('WAR_ALERT labels a safe Milcom v2 counter link as Review fast counter', as
   assert.doesNotMatch(embed.description, /Counter .*42/);
 });
 
-test('WAR_ALERT retains the legacy counter label', async () => {
+test('WAR_ALERT omits counter links that are not Milcom v2 incidents', async () => {
   const embed = await renderWarAlert({
+    kind: 'war_counter',
     id: 77,
     url: 'https://nexus.example/admin/war-counters/77',
   });
 
-  assert.match(embed.description, /\[Counter \\#77\]\(https:\/\/nexus\.example\/admin\/war-counters\/77\)/);
+  assert.doesNotMatch(embed.description, /Counter|war-counters/i);
 });
 
 test('WAR_ALERT omits the counter link when counter data is absent', async () => {

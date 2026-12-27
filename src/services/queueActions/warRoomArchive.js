@@ -3,13 +3,11 @@ import {
   isDiscordSnowflake,
   toPositiveInteger,
 } from '../../utils/boundaryValidators.js';
-import { archiveWarCounterRoom } from '../../utils/warCounterRooms.js';
+import { archiveWarRoom } from '../../utils/warRooms.js';
 import { invalid, valid } from './support.js';
 
 const sourceType = (source) => `${source?.type ?? ''}`.trim().toLowerCase();
-const isWarCounterSource = (source) => sourceType(source) === 'war_counter';
 const isMilcomObjectiveSource = (source) => sourceType(source) === 'milcom_objective';
-const isPersistedSource = (source) => isWarCounterSource(source) || isMilcomObjectiveSource(source);
 
 export const validate = (payload) => {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return invalid('invalid_payload');
@@ -17,12 +15,13 @@ export const validate = (payload) => {
   if (payload.source !== undefined && (!payload.source || typeof payload.source !== 'object' || Array.isArray(payload.source))) {
     return invalid('invalid_source');
   }
-  if (isPersistedSource(source)) {
+  if (isMilcomObjectiveSource(source)) {
     if (!toPositiveInteger(source.id)) return invalid('invalid_source_id');
     if (payload.discord_channel_id !== undefined && !isDiscordSnowflake(payload.discord_channel_id)) {
       return invalid('invalid_channel');
     }
   } else {
+    // Any other source, including rooms Nexus opened before Milcom v2, is archived by channel ID alone.
     if (!payload.discord_channel_id) return invalid('missing_channel');
     if (!isDiscordSnowflake(payload.discord_channel_id)) return invalid('invalid_channel');
   }
@@ -51,19 +50,11 @@ export const execute = async (command, runtime) => {
     ? payload.discord_channel_id.trim()
     : null;
   let channelId = fallbackChannelId;
-  if (isPersistedSource(source)) {
-    const lookup = isMilcomObjectiveSource(source)
-      ? runtime.apiService?.getMilcomObjective
-      : runtime.apiService?.getWarCounter;
-    const lookupUnavailableReason = isMilcomObjectiveSource(source)
-      ? 'objective_lookup_unavailable'
-      : 'counter_lookup_unavailable';
-    const lookupFailedReason = isMilcomObjectiveSource(source)
-      ? 'objective_lookup_failed'
-      : 'counter_lookup_failed';
+  if (isMilcomObjectiveSource(source)) {
+    const lookup = runtime.apiService?.getMilcomObjective;
 
     if (!lookup) {
-      if (!fallbackChannelId) return { success: false, reason: lookupUnavailableReason };
+      if (!fallbackChannelId) return { success: false, reason: 'objective_lookup_unavailable' };
       runtime.logger.warn('WAR_ROOM_ARCHIVE source lookup unavailable; using direct channel fallback', {
         commandId: command?.id,
         sourceType: sourceType(source),
@@ -98,7 +89,7 @@ export const execute = async (command, runtime) => {
         status: error?.response?.status ?? null,
         fallbackChannelId,
       });
-      if (!fallbackChannelId) return { success: false, reason: lookupFailedReason };
+      if (!fallbackChannelId) return { success: false, reason: 'objective_lookup_failed' };
     }
   }
 
@@ -112,7 +103,7 @@ export const execute = async (command, runtime) => {
   }
 
   if (!runtime.canContinue()) return { success: false, reason: 'lease_lost' };
-  const archiveResult = await archiveWarCounterRoom({
+  const archiveResult = await archiveWarRoom({
     client: runtime.client,
     logger: runtime.logger,
     channelId,
@@ -132,9 +123,7 @@ export const execute = async (command, runtime) => {
 
 function resolvePersistedRoomRecord(response) {
   return response?.data?.objective ??
-    response?.data?.counter ??
     response?.data ??
     response?.objective ??
-    response?.counter ??
     response;
 }

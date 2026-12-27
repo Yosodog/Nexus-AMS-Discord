@@ -20,11 +20,8 @@ import {
 import { extractUserSnowflakes } from './runtime.js';
 
 const sourceType = (source) => `${source?.type ?? ''}`.trim().toLowerCase();
-const isWarCounterSource = (source) => sourceType(source) === 'war_counter';
-const isMilcomObjectiveSource = (source) => sourceType(source) === 'milcom_objective';
-const isCounterRoomSource = (source) =>
-  isWarCounterSource(source) ||
-  (isMilcomObjectiveSource(source) && `${source?.operation_type ?? ''}`.trim().toLowerCase() === 'counter');
+const operationTypeKey = (source) => `${source?.operation_type ?? ''}`.trim().toLowerCase();
+const isCounterRoomSource = (source) => operationTypeKey(source) === 'counter';
 const MILCOM_OPERATION_TYPES = new Set(['plan', 'counter']);
 const MAX_FORUM_TAGS = 5;
 const MAX_RENDERED_ASSIGNED_MEMBERS = 25;
@@ -47,24 +44,18 @@ export const validate = (payload) => {
   ) {
     return invalid('invalid_source');
   }
-  if (isWarCounterSource(payload.source) && !toPositiveInteger(payload.source.id)) {
-    return invalid('invalid_source_id');
+  if (sourceType(payload.source) !== 'milcom_objective') return invalid('unsupported_source');
+  if (!toPositiveInteger(payload.source.id)) return invalid('invalid_source_id');
+  if (!toPositiveInteger(payload.source.operation_id)) return invalid('invalid_operation_id');
+  if (!MILCOM_OPERATION_TYPES.has(operationTypeKey(payload.source))) return invalid('invalid_operation_type');
+  if (!isBoundedString(payload.source.name, { minLength: 1, maxLength: 160 })) {
+    return invalid('invalid_operation_name');
   }
-  if (isMilcomObjectiveSource(payload.source)) {
-    if (!toPositiveInteger(payload.source.id)) return invalid('invalid_source_id');
-    if (!toPositiveInteger(payload.source.operation_id)) return invalid('invalid_operation_id');
-    if (!MILCOM_OPERATION_TYPES.has(`${payload.source.operation_type ?? ''}`.trim().toLowerCase())) {
-      return invalid('invalid_operation_type');
-    }
-    if (!isBoundedString(payload.source.name, { minLength: 1, maxLength: 160 })) {
-      return invalid('invalid_operation_name');
-    }
-    if (
-      !isHttpUrl(payload.source.url) ||
-      payload.source.url.trim().length > 2048
-    ) return invalid('invalid_source_url');
-    if (!toPositiveInteger(payload.dispatch_id)) return invalid('invalid_dispatch_id');
-  }
+  if (
+    !isHttpUrl(payload.source.url) ||
+    payload.source.url.trim().length > 2048
+  ) return invalid('invalid_source_url');
+  if (!toPositiveInteger(payload.dispatch_id)) return invalid('invalid_dispatch_id');
   if (payload.assigned_members !== undefined && !Array.isArray(payload.assigned_members)) {
     return invalid('invalid_assigned_members');
   }
@@ -187,24 +178,15 @@ export const execute = async (command, runtime) => {
       }
     }
 
-    if (isWarCounterSource(payload.source)) {
-      if (!runtime.canContinue()) return { success: false, reason: 'lease_lost' };
-      if (!await attachWarCounterChannel(runtime, payload.source.id, thread.id, command?.id)) {
-        return { success: false, reason: 'counter_attach_failed' };
-      }
-    }
-
-    if (isMilcomObjectiveSource(payload.source)) {
-      if (!runtime.canContinue()) return { success: false, reason: 'lease_lost' };
-      if (!await attachMilcomObjectiveRoom(
-        runtime,
-        payload.source.id,
-        payload.dispatch_id,
-        thread.id,
-        command?.id,
-      )) {
-        return { success: false, reason: 'objective_attach_failed' };
-      }
+    if (!runtime.canContinue()) return { success: false, reason: 'lease_lost' };
+    if (!await attachMilcomObjectiveRoom(
+      runtime,
+      payload.source.id,
+      payload.dispatch_id,
+      thread.id,
+      command?.id,
+    )) {
+      return { success: false, reason: 'objective_attach_failed' };
     }
 
     if (isCounterRoomSource(payload.source) && defenseRoleId) {
@@ -248,10 +230,9 @@ export const execute = async (command, runtime) => {
       commandId: command?.id,
       forumChannelId,
       threadId: thread.id,
-      sourceType: sourceType(payload.source) || null,
-      objectiveId: isMilcomObjectiveSource(payload.source) ? payload.source.id : null,
-      operationId: isMilcomObjectiveSource(payload.source) ? payload.source.operation_id : null,
-      dispatchId: isMilcomObjectiveSource(payload.source) ? payload.dispatch_id : null,
+      objectiveId: payload.source.id,
+      operationId: payload.source.operation_id,
+      dispatchId: payload.dispatch_id,
       targetNationId: payload?.target?.id ?? null,
       assignedCount: Array.isArray(payload.assigned_members) ? payload.assigned_members.length : 0,
     });
@@ -261,38 +242,6 @@ export const execute = async (command, runtime) => {
     return { success: false, reason: 'discord_send_failed' };
   }
 };
-
-async function attachWarCounterChannel(runtime, warCounterId, discordChannelId, commandId) {
-  const normalizedCounterId = toPositiveInteger(warCounterId);
-  if (!normalizedCounterId || !isDiscordSnowflake(discordChannelId) || !runtime.apiService?.attachWarCounterChannel) {
-    runtime.logger.warn('ApiService or valid ids unavailable; cannot attach war-counter channel', {
-      commandId,
-      warCounterId,
-      discordChannelId,
-    });
-    return false;
-  }
-  try {
-    await runtime.apiService.attachWarCounterChannel({
-      war_counter_id: normalizedCounterId,
-      discord_channel_id: discordChannelId,
-    });
-    runtime.logger.info('Attached war-counter channel to Nexus', {
-      commandId,
-      warCounterId: normalizedCounterId,
-      discordChannelId,
-    });
-    return true;
-  } catch (error) {
-    runtime.logger.warn('Failed attaching war-counter channel to Nexus', {
-      commandId,
-      warCounterId: normalizedCounterId,
-      discordChannelId,
-      error: error?.message ?? error,
-    });
-    return false;
-  }
-}
 
 async function attachMilcomObjectiveRoom(runtime, objectiveId, dispatchId, discordChannelId, commandId) {
   const normalizedObjectiveId = toPositiveInteger(objectiveId);
@@ -344,9 +293,7 @@ function buildWarRoomName(payload) {
   if (suggested) return suggested;
 
   const leader = payload?.target?.leader_name ?? null;
-  const sourceType = payload?.source?.type ?? 'war';
-  const sourceId = payload?.source?.id ?? null;
-  const base = `${sourceType}-${sourceId ?? 'target'}-${leader ?? payload?.target?.id ?? 'room'}`
+  const base = `milcom_objective-${payload.source.id}-${leader ?? payload?.target?.id ?? 'room'}`
     .toLowerCase()
     .replace(/[^a-z0-9-_ ]/g, '')
     .trim()
@@ -409,12 +356,9 @@ function buildWarRoomMentions(members) {
 }
 
 function buildWarRoomIntroLines(payload, attackedMention) {
-  const lines = [isMilcomObjectiveSource(payload.source) ? '## Milcom Objective Ready' : '## War Room Opened'];
-  if (isMilcomObjectiveSource(payload.source)) {
-    const operationName = escapedDisplayText(payload.source.name, 'Unnamed operation', 160);
-    const operationType = formatRoleLabel(payload.source.operation_type, 'Operation');
-    lines.push(`**Operation:** ${operationName} · ${operationType}`);
-  }
+  const operationName = escapedDisplayText(payload.source.name, 'Unnamed operation', 160);
+  const operationType = formatRoleLabel(payload.source.operation_type, 'Operation');
+  const lines = ['## Milcom Objective Ready', `**Operation:** ${operationName} · ${operationType}`];
   if (payload.attacked_member) {
     const defender = payload.attacked_member;
     const nation = linkedDisplayText(
@@ -436,21 +380,9 @@ function buildWarRoomEmbed(command) {
   const target = payload.target ?? {};
   const links = payload.links ?? {};
   const createdAt = parseDate(command?.created_at) ?? new Date();
-  const warType = escapedDisplayText(
-    displayValue(payload?.war_type ?? payload?.attack_type),
-    'Unspecified',
-    80,
-  );
+  const warType = escapedDisplayText(displayValue(payload.war_type), 'Unspecified', 80);
   const reason = escapedDisplayText(payload.reason, 'Unspecified', 300);
-  const typeLabel = isMilcomObjectiveSource(payload.source) ? 'War type' : 'Attack type';
-  const normalizedSourceType = normalizeSingleLine(payload?.source?.type, 'war plan', 80);
-  const sourceId = payload?.source?.id ?? null;
-  const sourceLabel = isMilcomObjectiveSource(payload.source)
-    ? `Milcom objective #${normalizeSingleLine(sourceId, 'unknown', 40)}`
-    : sourceId
-      ? `${normalizedSourceType.replace(/[_-]+/g, ' ')} #${normalizeSingleLine(sourceId, 'unknown', 40)}`
-      : normalizedSourceType.replace(/[_-]+/g, ' ');
-  const escapedSourceLabel = escapedDisplayText(sourceLabel, 'War plan', 120);
+  const sourceLabel = escapedDisplayText(`Milcom objective #${payload.source.id}`, 'Milcom objective', 120);
   const nationName = normalizeSingleLine(target.nation_name, 'Unknown nation', 120);
   const leaderName = escapedDisplayText(target.leader_name, 'Unknown leader', 120);
   const nationProfile = safeOutputUrl(links.target_nation, 2048);
@@ -459,7 +391,7 @@ function buildWarRoomEmbed(command) {
     ['Declare war', links.declare_war],
     ['War simulators', links.war_simulators],
     ['War timeline', links.war_timeline],
-    [isMilcomObjectiveSource(payload.source) ? 'Milcom objective' : 'Source plan', payload?.source?.url],
+    ['Milcom objective', payload.source.url],
     ['Operation', links.operation],
   ].flatMap(([label, url]) => {
     const href = safeOutputUrl(url);
@@ -474,12 +406,12 @@ function buildWarRoomEmbed(command) {
       {
         name: 'Objective',
         value: [
-          `**${typeLabel}:** ${warType}`,
+          `**War type:** ${warType}`,
           `**Reason:** ${reason}`,
-          `**Source:** ${escapedSourceLabel}`,
+          `**Source:** ${sourceLabel}`,
         ].join('\n'),
       },
-      isMilcomObjectiveSource(payload.source) ? buildOperationField(payload) : null,
+      buildOperationField(payload),
       {
         name: 'Target status',
         value: [
@@ -511,7 +443,7 @@ function formatMilitaryBrief(military = {}) {
   ].join('\n');
 }
 
-function formatMemberBlock(member, index, roleFallback = 'Counter') {
+function formatMemberBlock(member, index, roleFallback) {
   const nation = linkedDisplayText(member?.nation_name, 'Unknown nation', member?.links?.nation, 120);
   const leader = escapedDisplayText(member?.leader_name, 'Unknown leader', 120);
   const role = formatRoleLabel(member?.role, roleFallback);
@@ -529,26 +461,18 @@ function buildWarRoomAssignmentMessages(payload, roster = selectAssignedMembers(
     assigned.filter((member) => memberRoleKey(member) === 'defender'),
     payload.attacked_member,
   );
-  const warType = escapedDisplayText(
-    displayValue(payload?.war_type ?? payload?.attack_type),
-    'Unspecified',
-    120,
-  );
+  const warType = escapedDisplayText(displayValue(payload.war_type), 'Unspecified', 120);
   const reason = escapedDisplayText(payload.reason, 'Unspecified', 700);
-  const sourcePlan = safeOutputUrl(payload?.source?.url);
-  const milcomObjective = isMilcomObjectiveSource(payload.source);
-  const assignmentTitle = milcomObjective
-    ? (isCounterRoomSource(payload.source) ? 'Counter team' : 'Assigned members')
-    : 'Counters';
-  const typeLabel = milcomObjective ? 'War type' : 'Attack type';
+  const objectiveUrl = safeOutputUrl(payload.source.url);
+  const counterRoom = isCounterRoomSource(payload.source);
   const groups = [
     {
-      title: assignmentTitle,
+      title: counterRoom ? 'Counter team' : 'Assigned members',
       blocks: attackers.length
-        ? attackers.map((member, index) => formatMemberBlock(member, index, milcomObjective ? 'Attacker' : 'Counter'))
+        ? attackers.map((member, index) => formatMemberBlock(member, index, 'Attacker'))
         : ['No assignments were provided for this target.'],
     },
-    ...((!milcomObjective || isCounterRoomSource(payload.source) || defenders.length) ? [{
+    ...((counterRoom || defenders.length) ? [{
       title: 'Defender',
       blocks: defenders.length
         ? defenders.map((member, index) => formatMemberBlock(member, index, 'Defender'))
@@ -561,10 +485,7 @@ function buildWarRoomAssignmentMessages(payload, roster = selectAssignedMembers(
       title: 'Roster limit',
       blocks: [[
         `To keep this war room readable, ${formatNumber(roster.omittedCount)} additional assignment ${roster.omittedCount === 1 ? 'entry was' : 'entries were'} omitted from the Discord summary.`,
-        sourcePlan ? markdownLink(
-          milcomObjective ? 'Open the Milcom objective for the complete roster' : 'Open the source plan for the complete roster',
-          sourcePlan,
-        ) : null,
+        objectiveUrl ? markdownLink('Open the Milcom objective for the complete roster', objectiveUrl) : null,
       ].filter(Boolean).join('\n')],
     });
   }
@@ -572,7 +493,7 @@ function buildWarRoomAssignmentMessages(payload, roster = selectAssignedMembers(
   groups.push({
     title: 'Instructions',
     blocks: [[
-      `**${typeLabel}:** ${warType}`,
+      `**War type:** ${warType}`,
       `**Reason:** ${reason}`,
     ].join('\n')],
   });
@@ -648,7 +569,7 @@ function paginateSectionedBlocks(title, groups) {
 }
 
 function memberRoleKey(member) {
-  return normalizeSingleLine(member?.role, 'counter', 60).toLowerCase();
+  return normalizeSingleLine(member?.role, 'attacker', 60).toLowerCase();
 }
 
 function buildOperationField(payload) {

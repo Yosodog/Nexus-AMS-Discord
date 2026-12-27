@@ -133,14 +133,12 @@ test('v2 permits every registered service-proof route and uses the exact signed 
   };
 
   await service.getAlertRendererManifest();
-  await service.attachWarCounterChannel({ war_counter_id: 'counter-1', discord_channel_id: '523456789012345678' });
   await service.attachMilcomObjectiveRoom({ objective_id: 1, dispatch_id: 2, discord_channel_id: '623456789012345678' });
   await service.logApplicationMessage({ content: 'safe transcript', discord_message_id: '723456789012345678' });
   await service.sendIntelReport({ report: 'safe intel' });
 
   assert.deepEqual(requests.map(documentFrom).map((document) => document.proof.action), [
     'alerts.manifest',
-    'war-counters.attach-channel',
     'milcom.objectives.attach-room',
     'applications.message',
     'intel.report',

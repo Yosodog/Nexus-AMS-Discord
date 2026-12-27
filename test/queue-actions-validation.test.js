@@ -259,7 +259,13 @@ test('WAR_ROOM_CREATE validates forum, role, source, and assignment boundaries',
     valid: false,
     reason: 'invalid_source',
   });
-  assert.deepEqual(validate({ forum_channel_id: CHANNEL_ID, source: { type: 'war_counter', id: 0 } }), {
+  for (const source of [undefined, { type: 'war_counter', id: 1 }, { type: 'war_plan', id: 1 }]) {
+    assert.deepEqual(validate({ forum_channel_id: CHANNEL_ID, source }), {
+      valid: false,
+      reason: 'unsupported_source',
+    });
+  }
+  assert.deepEqual(validate({ forum_channel_id: CHANNEL_ID, source: { type: 'milcom_objective', id: 0 } }), {
     valid: false,
     reason: 'invalid_source_id',
   });
@@ -304,22 +310,23 @@ test('WAR_ROOM_CREATE validates forum, role, source, and assignment boundaries',
     dispatch_id: 30,
     forum_tag_ids: Array.from({ length: 6 }, (_, index) => `${50_000_000_000_000_000n + BigInt(index)}`),
   }), { valid: false, reason: 'invalid_forum_tags' });
-  assert.deepEqual(validate({ forum_channel_id: CHANNEL_ID, assigned_members: {} }), {
+  assert.deepEqual(validate({ forum_channel_id: CHANNEL_ID, source: milcomSource, dispatch_id: 30, assigned_members: {} }), {
     valid: false,
     reason: 'invalid_assigned_members',
   });
-  assert.deepEqual(validate({ forum_channel_id: CHANNEL_ID, room_name_suggestion: 'x'.repeat(101) }), {
+  assert.deepEqual(validate({ forum_channel_id: CHANNEL_ID, source: milcomSource, dispatch_id: 30, room_name_suggestion: 'x'.repeat(101) }), {
     valid: false,
     reason: 'invalid_room_name',
   });
-  assert.deepEqual(validate({ forum_channel_id: CHANNEL_ID, reason: 'x'.repeat(1001) }), {
+  assert.deepEqual(validate({ forum_channel_id: CHANNEL_ID, source: milcomSource, dispatch_id: 30, reason: 'x'.repeat(1001) }), {
     valid: false,
     reason: 'invalid_reason',
   });
   assert.deepEqual(validate({
     forum_channel_id: CHANNEL_ID,
     defense_role_id: USER_ID,
-    source: { type: 'war_counter', id: 1 },
+    source: { ...milcomSource, operation_type: 'counter' },
+    dispatch_id: 30,
     assigned_members: [],
   }), { valid: true });
   assert.deepEqual(validate({
@@ -331,11 +338,14 @@ test('WAR_ROOM_CREATE validates forum, role, source, and assignment boundaries',
   }), { valid: true });
 });
 
-test('WAR_ROOM_ARCHIVE validates persisted counter and direct channel targets', () => {
+test('WAR_ROOM_ARCHIVE validates Milcom objective and direct channel targets', () => {
   const validate = queueActions.WAR_ROOM_ARCHIVE.validate;
   assert.deepEqual(validate(null), { valid: false, reason: 'invalid_payload' });
-  assert.deepEqual(validate({ source: { type: 'war_counter' } }), { valid: false, reason: 'invalid_source_id' });
-  assert.deepEqual(validate({ source: { type: 'war_counter', id: 7 } }), { valid: true });
+  assert.deepEqual(validate({ source: { type: 'war_counter', id: 7 }, discord_channel_id: CHANNEL_ID }), { valid: true });
+  assert.deepEqual(validate({ source: { type: 'war_counter', id: 7 }, discord_channel_id: null }), {
+    valid: false,
+    reason: 'missing_channel',
+  });
   assert.deepEqual(validate({ source: { type: 'milcom_objective' } }), {
     valid: false,
     reason: 'invalid_source_id',

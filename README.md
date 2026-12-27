@@ -58,7 +58,7 @@ but public onboarding for it is not available yet; see
 | Banking | `/accounts`, `/deposit`, `/withdraw`, `/transactions` |
 | Requests and programs | `/requests`, `/grant`, `/loan`, `/waraid`, `/rebuild` |
 | Nation and audits | `/build`, `/audit`, `/alerts`, `/nation`, `/alliance`, `/who` |
-| Military | `/war`, `/raid`, `/spy`, `/unblockade`, `/archivecounter` |
+| Military | `/war`, `/raid`, `/spy`, `/unblockade` |
 | Applications | `/apply`, `/applications`, `/approve`, `/deny` |
 | Staff and administration | `/work`, `/sweepbank`, `/nexus status` |
 
