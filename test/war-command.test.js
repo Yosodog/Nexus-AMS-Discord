@@ -136,10 +136,28 @@ test('/war counter lists the assigned team of an active counter with links', asy
 
   assert.equal(name, 'Counter #42');
   assert.match(value, /\*\*Assigned members\*\*\n1\. \[Friendly 1\]\(https:\/\/politicsandwar\.com\/nation\/id=1\) — Leader 1\n2\. \[Friendly 2\]/);
-  assert.doesNotMatch(value, /Match|Open counter/);
+  assert.doesNotMatch(value, /Match|Proposed|Open counter/);
 
   const unstaffed = await runCounter(counterItem({ assigned_nation_ids: [], recommended_nations: [] }));
   assert.match(unstaffed.value, /No members are assigned yet\./);
+});
+
+test('/war counter marks proposed members apart from assigned ones', async () => {
+  const mixed = await runCounter(counterItem({
+    assigned_nation_ids: [1],
+    recommended_nations: [recommendedNation(1), recommendedNation(2)],
+  }));
+  assert.match(mixed.value, /\*\*Assigned and proposed members\*\*/);
+  assert.match(mixed.value, /1\. \[Friendly 1\]\S+ — Leader 1\n/);
+  assert.match(mixed.value, /2\. \[Friendly 2\]\S+ — Leader 2 · Proposed\n/);
+
+  const proposed = await runCounter(counterItem({
+    assigned_nation_ids: [],
+    recommended_nations: [recommendedNation(1), recommendedNation(2)],
+  }));
+  assert.match(proposed.value, /\*\*Proposed members\*\*/);
+  assert.equal(proposed.value.match(/ · Proposed\n/g).length, 2);
+  assert.doesNotMatch(proposed.value, /Assigned|No members are assigned/);
 });
 
 test('/war counter lists suggestions with match scores when there is no active counter', async () => {
@@ -158,7 +176,7 @@ test('/war counter lists suggestions with match scores when there is no active c
   assert.match(value, /1\. \[Friendly 1\]\(https:\/\/politicsandwar\.com\/nation\/id=1\) — Leader 1 · Match 92\/100/);
   assert.match(value, /2\. \[Friendly 2\].*Match 0\/100/);
   assert.match(value, /\[Open counter finder\]\(https:\/\/nexus\.example\/defense\/counters\?nation=99\)/);
-  assert.doesNotMatch(value, /\*\*Team:|Declaration/);
+  assert.doesNotMatch(value, /\*\*Team:|Declaration|Proposed/);
 });
 
 test('/war counter says when no members are available', async () => {

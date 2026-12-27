@@ -401,13 +401,14 @@ const renderWar = (item, index) => {
 
 const MAX_FIELD_VALUE = 1_024;
 
-const recommendedNationLines = (nations, maxLength) => {
+const recommendedNationLines = (nations, maxLength, isProposed) => {
   const lines = [];
   let length = 0;
   for (const [index, nation] of nations.entries()) {
     const line = compactParts([
       `${index + 1}. ${linkedNation(nation)}${nation.leader_name ? ` — ${escapeMarkdown(truncate(nation.leader_name, 100))}` : ''}`,
       isPresent(nation.match_score) ? `Match ${formatNumber(nation.match_score, { maximumFractionDigits: 0 })}/100` : null,
+      isProposed(nation) ? 'Proposed' : null,
     ]);
     // Stop between entries so a long team never cuts a link in half or pushes out the deep link.
     if (length + line.length > maxLength) {
@@ -429,6 +430,15 @@ const renderWarCounter = (item, _index, context) => {
   const nations = Array.isArray(item.recommended_nations)
     ? item.recommended_nations.filter((nation) => nation && typeof nation === 'object')
     : null;
+  // Managers also receive proposed members, who are listed but not yet assigned.
+  const assignedIds = active && Array.isArray(item.assigned_nation_ids)
+    ? new Set(item.assigned_nation_ids.map(String))
+    : null;
+  const isProposed = (nation) => assignedIds !== null && !assignedIds.has(String(nation.id));
+  const proposedCount = nations?.filter(isProposed).length ?? 0;
+  const listTitle = !active ? 'Best matches'
+    : proposedCount === 0 ? 'Assigned members'
+      : proposedCount === nations.length ? 'Proposed members' : 'Assigned and proposed members';
   const emptyTeam = active ? 'No members are assigned yet.' : 'No available members can counter this nation right now.';
   const heading = [
     `${active ? '' : '**Target:** '}${linkedNation(target)}${target.leader_name ? ` — ${escapeMarkdown(target.leader_name)}` : ''}`,
@@ -437,7 +447,7 @@ const renderWarCounter = (item, _index, context) => {
       item.type ? `**Declaration:** ${titleCase(item.type)}` : null,
       active && isPresent(item.team_size) ? `**Team:** ${formatNumber(item.team_size, { maximumFractionDigits: 0 })}` : null,
     ]),
-    nations?.length ? `**${active ? 'Assigned members' : 'Best matches'}**` : null,
+    nations?.length ? `**${listTitle}**` : null,
     nations?.length === 0 || item.status === 'no_available_members' ? emptyTeam : null,
   ].filter(isPresent);
   const link = itemLink(inAppLabel(active ? 'Open counter' : 'Open counter finder', context.appName), deepLink);
@@ -445,7 +455,7 @@ const renderWarCounter = (item, _index, context) => {
   const nationBudget = MAX_FIELD_VALUE - [...heading, link ?? ''].join('\n').length - 20;
   return field(active ? `Counter #${item.id}` : 'Suggested counters', [
     ...heading,
-    ...(nations?.length ? recommendedNationLines(nations, nationBudget) : []),
+    ...(nations?.length ? recommendedNationLines(nations, nationBudget, isProposed) : []),
     link,
   ]);
 };
