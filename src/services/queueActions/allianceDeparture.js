@@ -2,9 +2,14 @@ import { isDiscordSnowflake } from '../../utils/boundaryValidators.js';
 import {
   buildEmbed,
   escapeMarkdown,
+  formatMoney,
+  formatResources,
   markdownLink,
   safeUrl,
+  truncate,
 } from '../../utils/discordUi.js';
+
+const MAX_LISTED_DEBTS = 5;
 
 export const validate = (payload) => {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
@@ -92,11 +97,17 @@ function buildAllianceDepartureEmbed(command) {
   const leaderName = escapeMarkdown(nation.leader_name ?? 'Unknown leader');
   const previousAlliance = formatAlliance(payload.previous_alliance);
 
+  // The scheduled check only knows when it noticed, not when the member actually left.
+  const foundByCheck = payload.detected_by === 'scheduled_check';
   const descriptionLines = [
     `**${leaderName}** left ${previousAlliance ?? 'their alliance'}${
-      leftAt ? ` ${formatDiscordTime(leftAt, 'R')}` : ''
+      leftAt && !foundByCheck ? ` ${formatDiscordTime(leftAt, 'R')}` : ''
     }.`,
   ];
+
+  if (foundByCheck) {
+    descriptionLines.push('Nexus missed the departure when it happened and found it in a routine check.');
+  }
 
   if (payload.new_alliance) {
     descriptionLines.push(`Now in ${formatAlliance(payload.new_alliance)}.`);
@@ -112,10 +123,83 @@ function buildAllianceDepartureEmbed(command) {
     title: `🏳️ Alliance Departure — ${nationName}`,
     color: 0xf59f00,
     description: descriptionLines.join('\n'),
+    fields: buildDebtFields(payload.debts),
     url: nationLink,
   }).setTimestamp(timestamp);
 
   return embed;
+}
+
+/**
+ * What the member still owes. Older Nexus releases send no `debts`, and `grants` is null when the
+ * alliance does not ask for grants back, so each section only appears when Nexus reported it.
+ */
+function buildDebtFields(debts) {
+  if (!debts || typeof debts !== 'object' || Array.isArray(debts)) return [];
+
+  const fields = [];
+  const { grants, loans } = debts;
+
+  if (Array.isArray(grants)) {
+    fields.push({ name: 'Grants to pay back', value: formatGrants(grants) });
+
+    if (grants.length > 1) {
+      fields.push({ name: 'Total to pay back', value: formatResources(debts.grant_total) });
+    }
+  }
+
+  if (Array.isArray(loans)) {
+    fields.push({ name: 'Active loans', value: formatLoans(loans, debts.loan_total) });
+  }
+
+  const reviewUrl = safeUrl(debts.review_url);
+  if (reviewUrl && (grants?.length || loans?.length)) {
+    fields.push({ name: 'Next step', value: markdownLink('Review in Nexus', reviewUrl) });
+  }
+
+  return fields;
+}
+
+function formatGrants(grants) {
+  if (!grants.length) return 'None';
+
+  return listWithOverflow(grants, (grant) => {
+    const label = escapeMarkdown(truncate(grant?.label, 60, 'Grant'));
+    const stayUntil = parseDate(grant?.stay_until);
+    const amounts = formatResources(grant?.amounts, { multiline: false });
+
+    return `**${label}**${stayUntil ? ` · had to stay until ${formatDiscordTime(stayUntil, 'D')}` : ''}\n${amounts}`;
+  });
+}
+
+function formatLoans(loans, total) {
+  if (!loans.length) return 'None';
+
+  const list = listWithOverflow(loans, (loan) => {
+    const missed = loan?.status === 'missed' ? ' · payment missed' : '';
+
+    return `**Loan #${Number(loan?.id) || '?'}** · ${formatMoney(loan?.balance)} left${missed}`;
+  });
+
+  return loans.length > 1 ? `${list}\n**Total:** ${formatMoney(total)}` : list;
+}
+
+/** Keep whole entries inside Discord's 1024 character field limit and count what was left out. */
+function listWithOverflow(items, format) {
+  const lines = [];
+  let length = 0;
+
+  for (const item of items.slice(0, MAX_LISTED_DEBTS)) {
+    const line = format(item);
+    if (length + line.length > 900) break;
+    lines.push(line);
+    length += line.length + 1;
+  }
+
+  const hidden = items.length - lines.length;
+  if (hidden > 0) lines.push(`…and ${hidden} more`);
+
+  return lines.join('\n');
 }
 
 function formatAlliance(alliance) {
